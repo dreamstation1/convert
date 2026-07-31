@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>미디어 변환기 — 로컬 오디오/비디오 컨버터</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#1c1a17;
+    --panel:#242019;
+    --panel2:#2b2419;
+    --border:#3d3529;
+    --border-light:#4a4132;
+    --text:#ede6d6;
+    --text-dim:#a89c85;
+    --text-faint:#6f6553;
+    --accent:#c98a3b;
+    --accent-bright:#e0a458;
+    --accent-dim:#7a5426;
+    --accent2:#5fa8a0;
+    --danger:#c4472f;
+    --mono: 'JetBrains Mono', ui-monospace, monospace;
+    --disp: 'Oswald', system-ui, sans-serif;
+    --body: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Malgun Gothic', system-ui, sans-serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:
+      radial-gradient(ellipse at top, #241f19 0%, var(--bg) 55%);
+    color:var(--text);
+    font-family:var(--body);
+    min-height:100vh;
+    padding:36px 18px 60px;
+  }
+  .wrap{max-width:720px;margin:0 auto;}
+
+  /* header */
+  .eyebrow{
+    font-family:var(--mono);
+    font-size:11px;
+    letter-spacing:.18em;
+    color:var(--accent2);
+    text-transform:uppercase;
+    display:flex; align-items:center; gap:8px;
+    margin-bottom:10px;
+  }
+  .eyebrow::before{
+    content:'';
+    width:7px;height:7px;border-radius:50%;
+    background:var(--accent2);
+    box-shadow:0 0 8px var(--accent2);
+  }
+  h1{
+    font-family:var(--disp);
+    font-weight:600;
+    font-size:34px;
+    letter-spacing:.01em;
+    margin:0 0 8px;
+    color:var(--text);
+  }
+  .sub{
+    color:var(--text-dim);
+    font-size:14.5px;
+    line-height:1.6;
+    margin:0 0 30px;
+    max-width:54ch;
+  }
+
+  /* panel base */
+  .panel{
+    background:var(--panel);
+    border:1px solid var(--border);
+    border-radius:6px;
+  }
+
+  /* dropzone */
+  .dropzone{
+    border:1.5px dashed var(--border-light);
+    border-radius:6px;
+    padding:40px 24px;
+    text-align:center;
+    cursor:pointer;
+    transition:border-color .15s, background .15s;
+    background:var(--panel);
+  }
+  .dropzone:hover, .dropzone.drag{
+    border-color:var(--accent);
+    background:#2a2318;
+  }
+  .dropzone .dz-icon{
+    width:40px;height:40px;margin:0 auto 14px;
+    color:var(--accent);
+  }
+  .dropzone .dz-title{
+    font-family:var(--disp);
+    font-size:17px; font-weight:500;
+    letter-spacing:.02em;
+    margin-bottom:6px;
+  }
+  .dropzone .dz-hint{
+    font-family:var(--mono);
+    font-size:11.5px;
+    color:var(--text-faint);
+    letter-spacing:.03em;
+  }
+  #fileInput{display:none;}
+
+  /* file info card */
+  .file-card{padding:20px 22px; display:none;}
+  .file-card.show{display:block;}
+  .file-head{
+    display:flex; align-items:flex-start; justify-content:space-between;
+    gap:12px; margin-bottom:16px;
+  }
+  .file-name{
+    font-family:var(--mono); font-size:13.5px; color:var(--text);
+    word-break:break-all;
+  }
+  .file-meta{
+    font-family:var(--mono); font-size:11px; color:var(--text-faint);
+    margin-top:5px; letter-spacing:.02em;
+  }
+  .reset-link{
+    font-family:var(--mono); font-size:11px; color:var(--accent2);
+    background:none; border:none; cursor:pointer; text-decoration:underline;
+    white-space:nowrap; padding:2px 0;
+  }
+  .reset-link:hover{color:var(--accent-bright);}
+
+  canvas#waveform{
+    display:block; width:100%; height:88px;
+    border-radius:4px; background:#151310;
+    border:1px solid var(--border);
+  }
+  .wave-wrap{position:relative; overflow:hidden; border-radius:4px;}
+  .wave-wrap.scanning::after{
+    content:'';
+    position:absolute; top:0; bottom:0; width:40%;
+    background:linear-gradient(90deg, transparent, rgba(201,138,59,.28), transparent);
+    animation:scan 1.6s linear infinite;
+  }
+  @keyframes scan{
+    0%{left:-40%;} 100%{left:100%;}
+  }
+
+  .error-box{
+    display:none;
+    padding:16px 18px; margin-top:14px;
+    border:1px solid var(--danger); border-radius:5px;
+    background:rgba(196,71,47,.09);
+    font-size:13.5px; color:#e6a897; line-height:1.55;
+  }
+  .error-box.show{display:block;}
+
+  /* section title */
+  .sec-title{
+    font-family:var(--disp); font-weight:500; font-size:13px;
+    letter-spacing:.1em; text-transform:uppercase; color:var(--text-dim);
+    margin:28px 0 12px;
+  }
+
+  /* format grid */
+  .fmt-grid{
+    display:grid;
+    grid-template-columns:repeat(auto-fill, minmax(150px,1fr));
+    gap:10px;
+  }
+  .fmt-chip{
+    position:relative;
+    border:1px solid var(--border);
+    border-radius:5px;
+    background:var(--panel);
+    padding:12px 12px 11px;
+    cursor:pointer;
+    transition:border-color .12s, background .12s;
+  }
+  .fmt-chip:hover{border-color:var(--border-light);}
+  .fmt-chip input{position:absolute; opacity:0; pointer-events:none;}
+  .fmt-chip .fmt-top{
+    display:flex; align-items:center; justify-content:space-between;
+  }
+  .fmt-chip .fmt-label{
+    font-family:var(--mono); font-weight:700; font-size:14px; letter-spacing:.03em;
+  }
+  .fmt-chip .fmt-box{
+    width:15px;height:15px;border:1.5px solid var(--border-light);
+    border-radius:3px; flex-shrink:0;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .fmt-chip .fmt-box::after{
+    content:''; width:8px; height:8px; border-radius:1px;
+    background:var(--accent); transform:scale(0); transition:transform .1s;
+  }
+  .fmt-chip input:checked ~ .fmt-top .fmt-box::after{transform:scale(1);}
+  .fmt-chip:has(input:checked){
+    border-color:var(--accent); background:#2f2718;
+  }
+  .fmt-chip .fmt-desc{
+    font-size:11px; color:var(--text-faint); margin-top:6px; line-height:1.4;
+  }
+  .fmt-chip.disabled{
+    opacity:.42; cursor:not-allowed;
+  }
+  .fmt-chip .fmt-badge{
+    font-family:var(--mono); font-size:9.5px; color:var(--danger);
+    letter-spacing:.05em; margin-top:5px; display:block;
+  }
+
+  .rt-note{
+    font-family:var(--mono); font-size:11px; color:var(--text-faint);
+    margin-top:12px; line-height:1.6;
+  }
+
+  /* convert button */
+  .convert-btn{
+    width:100%; margin-top:22px;
+    background:var(--accent); color:#1c1408;
+    border:none; border-radius:5px;
+    font-family:var(--disp); font-weight:600; font-size:16px; letter-spacing:.04em;
+    padding:15px; cursor:pointer;
+    transition:background .12s, transform .06s;
+  }
+  .convert-btn:hover:not(:disabled){background:var(--accent-bright);}
+  .convert-btn:active:not(:disabled){transform:scale(.995);}
+  .convert-btn:disabled{
+    background:var(--panel2); color:var(--text-faint); cursor:not-allowed;
+  }
+  .select-warn{
+    font-size:12.5px; color:var(--danger); margin-top:8px; display:none; font-family:var(--mono);
+  }
+  .select-warn.show{display:block;}
+
+  /* results */
+  .results{margin-top:26px; display:none; flex-direction:column; gap:10px;}
+  .results.show{display:flex;}
+  .result-row{
+    padding:14px 16px;
+    display:flex; flex-direction:column; gap:8px;
+  }
+  .result-top{
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+  }
+  .result-fmt{
+    font-family:var(--mono); font-weight:700; font-size:13.5px;
+    display:flex; align-items:center; gap:8px;
+  }
+  .result-status{
+    font-family:var(--mono); font-size:11px; color:var(--text-faint);
+  }
+  .result-status.done{color:var(--accent2);}
+  .result-status.error{color:var(--danger);}
+  .bar{
+    height:6px; border-radius:3px; background:var(--panel2);
+    overflow:hidden; border:1px solid var(--border);
+  }
+  .bar-fill{
+    height:100%; width:0%;
+    background:repeating-linear-gradient(90deg, var(--accent) 0 5px, var(--accent-dim) 5px 7px);
+    transition:width .15s linear;
+  }
+  .dl-btn{
+    align-self:flex-start;
+    font-family:var(--mono); font-size:12px; font-weight:700;
+    color:#1c1408; background:var(--accent2);
+    border:none; border-radius:4px; padding:8px 14px;
+    text-decoration:none; cursor:pointer;
+    display:inline-flex; align-items:center; gap:6px;
+  }
+  .dl-btn:hover{background:#79c1b8;}
+  .result-note{
+    font-size:11px; color:var(--text-faint); font-family:var(--mono); line-height:1.5;
+  }
+
+  footer{
+    margin-top:40px; padding-top:20px; border-top:1px solid var(--border);
+    font-size:12px; color:var(--text-faint); line-height:1.7; font-family:var(--mono);
+  }
+  footer b{color:var(--text-dim);}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">Local · Browser-Based</div>
+  <h1>미디어 변환기</h1>
+  <p class="sub">오디오 파일을 올리면 브라우저 안에서 바로 원하는 형식으로 바꿔드려요. 서버로 전송되지 않고, 이 화면을 벗어나면 사라져요.</p>
+
+  <div class="dropzone" id="dropzone">
+    <svg class="dz-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+      <path d="M12 3v12m0-12l-4 4m4-4l4 4" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div class="dz-title">파일을 끌어다 놓거나 클릭해서 선택</div>
+    <div class="dz-hint">MP3 · WAV · M4A · AAC · OGG · FLAC · WEBM</div>
+  </div>
+  <input type="file" id="fileInput" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.webm">
+
+  <div class="panel file-card" id="fileCard">
+    <div class="file-head">
+      <div>
+        <div class="file-name" id="fileName">—</div>
+        <div class="file-meta" id="fileMeta">—</div>
+      </div>
+      <button class="reset-link" id="resetBtn">다른 파일 선택</button>
+    </div>
+    <div class="wave-wrap" id="waveWrap">
+      <canvas id="waveform"></canvas>
+    </div>
+  </div>
+
+  <div class="error-box" id="errorBox"></div>
+
+  <div id="formatSection" style="display:none;">
+    <div class="sec-title">출력 형식 선택</div>
+    <div class="fmt-grid" id="fmtGrid"></div>
+    <div class="rt-note">※ MP3·WAV는 즉시 변환돼요. MP4(검은 화면 영상)·M4A·WEBM·OGG는 브라우저가 실시간으로 녹음/녹화하기 때문에 <b style="color:var(--text-dim)">원본 재생 시간만큼</b> 걸려요.</div>
+
+    <button class="convert-btn" id="convertBtn">변환 시작</button>
+    <div class="select-warn" id="selectWarn">형식을 하나 이상 선택해 주세요.</div>
+
+    <div class="results" id="results"></div>
+  </div>
+
+  <footer>
+    <b>안내</b><br>
+    · 모든 변환은 이 브라우저 안에서 처리되며 파일은 어디로도 업로드되지 않아요.<br>
+    · MP4/M4A/WEBM/OGG 지원 여부는 브라우저마다 달라요. 지원하지 않는 형식은 흐리게 표시돼요.<br>
+    · MP4 녹화가 불가능한 브라우저에서는 대신 WEBM(검은 화면 영상)으로 만들어 드려요.
+  </footer>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/lamejs/1.2.1/lame.all.min.js"></script>
+<script>
+(function(){
+  "use strict";
+
+  // ---------- capability detection ----------
+  function pickMimeType(candidates){
+    if (typeof MediaRecorder === 'undefined') return null;
+    for (const c of candidates){
+      try{ if (MediaRecorder.isTypeSupported(c)) return c; }catch(e){}
+    }
+    return null;
+  }
+  const CAP = {
+    mp4video: pickMimeType(['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4;codecs=h264,aac','video/mp4']),
+    webmVideo: pickMimeType(['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']),
+    m4aAudio: pickMimeType(['audio/mp4;codecs=mp4a.40.2','audio/mp4']),
+    webmAudio: pickMimeType(['audio/webm;codecs=opus','audio/webm']),
+    oggAudio: pickMimeType(['audio/ogg;codecs=opus','audio/ogg'])
+  };
+
+  const FORMATS = [
+    { id:'mp3', label:'MP3', desc:'오디오만 · 즉시 변환 · 128kbps', supported:true, defaultOn:true },
+    { id:'wav', label:'WAV', desc:'무손실 오디오 · 즉시 변환', supported:true, defaultOn:true },
+    { id:'mp4', label:'MP4', desc:'검은 화면 영상 + 오디오', supported: !!(CAP.mp4video || CAP.webmVideo), defaultOn:true },
+    { id:'m4a', label:'M4A', desc:'오디오만', supported: !!CAP.m4aAudio, defaultOn:false },
+    { id:'webm', label:'WEBM', desc:'오디오만', supported: !!CAP.webmAudio, defaultOn:false },
+    { id:'ogg', label:'OGG', desc:'오디오만', supported: !!CAP.oggAudio, defaultOn:false }
+  ];
+
+  // ---------- DOM refs ----------
+  const dropzone = document.getElementById('dropzone');
+  const fileInput = document.getElementById('fileInput');
+  const fileCard = document.getElementById('fileCard');
+  const fileNameEl = document.getElementById('fileName');
+  const fileMetaEl = document.getElementById('fileMeta');
+  const resetBtn = document.getElementById('resetBtn');
+  const waveWrap = document.getElementById('waveWrap');
+  const waveCanvas = document.getElementById('waveform');
+  const errorBox = document.getElementById('errorBox');
+  const formatSection = document.getElementById('formatSection');
+  const fmtGrid = document.getElementById('fmtGrid');
+  const convertBtn = document.getElementById('convertBtn');
+  const selectWarn = document.getElementById('selectWarn');
+  const resultsEl = document.getElementById('results');
+
+  let audioBuffer = null;
+  let baseName = 'output';
+
+  // ---------- build format grid ----------
+  FORMATS.forEach(f=>{
+    const chip = document.createElement('label');
+    chip.className = 'fmt-chip' + (f.supported ? '' : ' disabled');
+    chip.innerHTML = `
+      <input type="checkbox" data-fmt="${f.id}" ${f.supported && f.defaultOn ? 'checked':''} ${f.supported ? '' : 'disabled'}>
+      <div class="fmt-top">
+        <span class="fmt-label">${f.label}</span>
+        <span class="fmt-box"></span>
+      </div>
+      <div class="fmt-desc">${f.desc}</div>
+      ${f.supported ? '' : '<span class="fmt-badge">이 브라우저에서 미지원</span>'}
+    `;
+    fmtGrid.appendChild(chip);
+  });
+
+  // ---------- helpers ----------
+  function fmtSize(bytes){
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024*1024) return (bytes/1024).toFixed(1) + ' KB';
+    return (bytes/1024/1024).toFixed(2) + ' MB';
+  }
+  function fmtTime(s){
+    s = Math.max(0, Math.round(s));
+    const m = Math.floor(s/60), sec = s%60;
+    return m + ':' + String(sec).padStart(2,'0');
+  }
+  function stripExt(name){
+    const i = name.lastIndexOf('.');
+    return i > 0 ? name.slice(0,i) : name;
+  }
+  function showError(msg){
+    errorBox.textContent = msg;
+    errorBox.classList.add('show');
+  }
+  function clearError(){
+    errorBox.classList.remove('show');
+    errorBox.textContent = '';
+  }
+
+  // ---------- waveform ----------
+  function drawWaveform(buffer){
+    const rect = waveCanvas.getBoundingClientRect();
+    waveCanvas.width = Math.max(200, Math.floor(rect.width));
+    waveCanvas.height = Math.floor(rect.height);
+    const ctx = waveCanvas.getContext('2d');
+    const w = waveCanvas.width, h = waveCanvas.height;
+    ctx.clearRect(0,0,w,h);
+    const data = buffer.getChannelData(0);
+    const step = Math.max(1, Math.ceil(data.length / w));
+    ctx.fillStyle = '#c98a3b';
+    const mid = h/2;
+    for (let x=0; x<w; x++){
+      let min=1, max=-1;
+      const start = x*step;
+      for (let j=0; j<step; j++){
+        const idx = start+j;
+        if (idx >= data.length) break;
+        const v = data[idx];
+        if (v < min) min = v;
+        if (v > max) max = v;
+      }
+      const y1 = mid + min*mid*0.92;
+      const y2 = mid + max*mid*0.92;
+      ctx.fillRect(x, y1, 1, Math.max(1, y2-y1));
+    }
+  }
+
+  // ---------- decode file ----------
+  async function handleFile(file){
+    clearError();
+    resultsEl.classList.remove('show');
+    resultsEl.innerHTML = '';
+    formatSection.style.display = 'none';
+    fileCard.classList.remove('show');
+
+    baseName = stripExt(file.name) || 'output';
+    fileNameEl.textContent = file.name;
+    fileMetaEl.textContent = '디코딩 중…';
+    fileCard.classList.add('show');
+
+    try{
+      const arrayBuffer = await file.arrayBuffer();
+      const decodeCtx = new (window.AudioContext || window.webkitAudioContext)();
+      audioBuffer = await decodeCtx.decodeAudioData(arrayBuffer);
+      decodeCtx.close();
+
+      fileMetaEl.textContent =
+        fmtSize(file.size) + '  ·  ' +
+        fmtTime(audioBuffer.duration) + '  ·  ' +
+        audioBuffer.sampleRate + 'Hz  ·  ' +
+        (audioBuffer.numberOfChannels === 1 ? '모노' : '스테레오');
+
+      requestAnimationFrame(()=>drawWaveform(audioBuffer));
+      formatSection.style.display = 'block';
+    }catch(err){
+      audioBuffer = null;
+      fileMetaEl.textContent = '디코딩 실패';
+      showError('이 파일을 오디오로 인식하지 못했어요. mp3, wav, m4a, aac, ogg, flac 같은 오디오 파일을 올려주세요.');
+    }
+  }
+
+  // ---------- dropzone events ----------
+  dropzone.addEventListener('click', ()=>fileInput.click());
+  fileInput.addEventListener('change', e=>{
+    if (e.target.files[0]) handleFile(e.target.files[0]);
+  });
+  ['dragover','dragenter'].forEach(ev=>{
+    dropzone.addEventListener(ev, e=>{ e.preventDefault(); dropzone.classList.add('drag'); });
+  });
+  ['dragleave','drop'].forEach(ev=>{
+    dropzone.addEventListener(ev, e=>{ e.preventDefault(); dropzone.classList.remove('drag'); });
+  });
+  dropzone.addEventListener('drop', e=>{
+    const file = e.dataTransfer.files[0];
+    if (file) handleFile(file);
+  });
+  resetBtn.addEventListener('click', ()=>{
+    audioBuffer = null;
+    fileInput.value = '';
+    fileCard.classList.remove('show');
+    formatSection.style.display = 'none';
+    resultsEl.classList.remove('show');
+    resultsEl.innerHTML = '';
+    clearError();
+  });
+
+  // ---------- WAV encode (instant) ----------
+  function floatTo16(float32){
+    const out = new Int16Array(float32.length);
+    for (let i=0;i<float32.length;i++){
+      let s = Math.max(-1, Math.min(1, float32[i]));
+      out[i] = s < 0 ? s*0x8000 : s*0x7FFF;
+    }
+    return out;
+  }
+  function encodeWAV(buffer){
+    const numCh = buffer.numberOfChannels;
+    const sampleRate = buffer.sampleRate;
+    let interleaved;
+    if (numCh === 2){
+      const l = floatTo16(buffer.getChannelData(0));
+      const r = floatTo16(buffer.getChannelData(1));
+      interleaved = new Int16Array(l.length*2);
+      for (let i=0;i<l.length;i++){ interleaved[i*2]=l[i]; interleaved[i*2+1]=r[i]; }
+    } else {
+      interleaved = floatTo16(buffer.getChannelData(0));
+    }
+    const bytesPerSample = 2;
+    const dataLength = interleaved.length * bytesPerSample;
+    const buf = new ArrayBuffer(44 + dataLength);
+    const view = new DataView(buf);
+    const writeStr = (off, str)=>{ for (let i=0;i<str.length;i++) view.setUint8(off+i, str.charCodeAt(i)); };
+    writeStr(0,'RIFF');
+    view.setUint32(4, 36+dataLength, true);
+    writeStr(8,'WAVE');
+    writeStr(12,'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, numCh, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate*numCh*bytesPerSample, true);
+    view.setUint16(32, numCh*bytesPerSample, true);
+    view.setUint16(34, 16, true);
+    writeStr(36,'data');
+    view.setUint32(40, dataLength, true);
+    let offset = 44;
+    for (let i=0;i<interleaved.length;i++, offset+=2){
+      view.setInt16(offset, interleaved[i], true);
+    }
+    return new Blob([buf], {type:'audio/wav'});
+  }
+
+  // ---------- MP3 encode (instant, chunked/yielding) ----------
+  async function encodeMP3(buffer, onProgress){
+    const channels = Math.min(buffer.numberOfChannels, 2);
+    const sampleRate = buffer.sampleRate;
+    const encoder = new lamejs.Mp3Encoder(channels, sampleRate, 128);
+    const left = floatTo16(buffer.getChannelData(0));
+    const right = channels === 2 ? floatTo16(buffer.getChannelData(1)) : null;
+    const blockSize = 1152;
+    const chunks = [];
+    const total = left.length;
+    for (let i=0; i<total; i+=blockSize){
+      const l = left.subarray(i, i+blockSize);
+      let out;
+      if (channels === 2){
+        const r = right.subarray(i, i+blockSize);
+        out = encoder.encodeBuffer(l, r);
+      } else {
+        out = encoder.encodeBuffer(l);
+      }
+      if (out.length > 0) chunks.push(out);
+      if ((i/blockSize) % 150 === 0){
+        onProgress && onProgress(Math.min(0.98, i/total));
+        await new Promise(r=>setTimeout(r,0));
+      }
+    }
+    const end = encoder.flush();
+    if (end.length > 0) chunks.push(end);
+    onProgress && onProgress(1);
+    return new Blob(chunks, {type:'audio/mpeg'});
+  }
+
+  // ---------- real-time capture (MP4 / M4A / WEBM / OGG) ----------
+  function recordFromBuffer(buffer, {video, mimeType, onProgress}){
+    return new Promise((resolve, reject)=>{
+      try{
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+        const dest = ctx.createMediaStreamDestination();
+        src.connect(dest);
+
+        let stream;
+        if (video){
+          const canvas = document.createElement('canvas');
+          canvas.width = 640; canvas.height = 360;
+          const cctx = canvas.getContext('2d');
+          cctx.fillStyle = '#000';
+          cctx.fillRect(0,0,canvas.width,canvas.height);
+          const vStream = canvas.captureStream(2);
+          stream = new MediaStream([...vStream.getVideoTracks(), ...dest.stream.getAudioTracks()]);
+        } else {
+          stream = dest.stream;
+        }
+
+        const recorder = new MediaRecorder(stream, mimeType ? {mimeType} : undefined);
+        const chunks = [];
+        let stopped = false;
+        recorder.ondataavailable = e=>{ if (e.data && e.data.size>0) chunks.push(e.data); };
+        recorder.onerror = e=>{ ctx.close(); reject(e.error || new Error('recording failed')); };
+        recorder.onstop = ()=>{
+          ctx.close();
+          const type = mimeType || (chunks[0] && chunks[0].type) || 'application/octet-stream';
+          resolve(new Blob(chunks, {type}));
+        };
+
+        const finish = ()=>{
+          if (stopped) return;
+          stopped = true;
+          onProgress && onProgress(1);
+          setTimeout(()=>{ if (recorder.state !== 'inactive') recorder.stop(); }, 150);
+        };
+
+        recorder.start(200);
+        src.start();
+        const startedAt = ctx.currentTime;
+        const duration = buffer.duration || 0.01;
+        const progTimer = setInterval(()=>{
+          const elapsed = ctx.currentTime - startedAt;
+          onProgress && onProgress(Math.min(0.98, elapsed/duration));
+          if (elapsed >= duration) clearInterval(progTimer);
+        }, 200);
+        src.onended = ()=>{ clearInterval(progTimer); finish(); };
+        // safety net in case onended doesn't fire
+        setTimeout(finish, (duration*1000) + 1200);
+      }catch(err){ reject(err); }
+    });
+  }
+
+  // ---------- dispatcher ----------
+  async function convertTo(id, onProgress){
+    switch(id){
+      case 'wav':
+        onProgress(0.5);
+        return { blob: encodeWAV(audioBuffer), ext:'wav', note:null };
+      case 'mp3':
+        return { blob: await encodeMP3(audioBuffer, onProgress), ext:'mp3', note:null };
+      case 'mp4': {
+        const useVideoMime = CAP.mp4video || CAP.webmVideo;
+        const isFallback = !CAP.mp4video && !!CAP.webmVideo;
+        const blob = await recordFromBuffer(audioBuffer, {video:true, mimeType:useVideoMime, onProgress});
+        return {
+          blob,
+          ext: isFallback ? 'webm' : 'mp4',
+          note: isFallback ? '이 브라우저는 MP4 녹화를 지원하지 않아 대신 WEBM(검은 화면 영상)으로 만들었어요.' : null
+        };
+      }
+      case 'm4a':
+        return { blob: await recordFromBuffer(audioBuffer, {video:false, mimeType:CAP.m4aAudio, onProgress}), ext:'m4a', note:null };
+      case 'webm':
+        return { blob: await recordFromBuffer(audioBuffer, {video:false, mimeType:CAP.webmAudio, onProgress}), ext:'webm', note:null };
+      case 'ogg':
+        return { blob: await recordFromBuffer(audioBuffer, {video:false, mimeType:CAP.oggAudio, onProgress}), ext:'ogg', note:null };
+    }
+  }
+
+  // ---------- results UI ----------
+  function makeResultRow(label){
+    const row = document.createElement('div');
+    row.className = 'panel result-row';
+    row.innerHTML = `
+      <div class="result-top">
+        <div class="result-fmt">${label}</div>
+        <div class="result-status">대기 중</div>
+      </div>
+      <div class="bar"><div class="bar-fill"></div></div>
+      <div class="dl-slot"></div>
+    `;
+    return row;
+  }
+
+  convertBtn.addEventListener('click', async ()=>{
+    if (!audioBuffer) return;
+    const checked = Array.from(fmtGrid.querySelectorAll('input[type=checkbox]:checked:not(:disabled)'))
+      .map(cb=>cb.dataset.fmt);
+    if (checked.length === 0){
+      selectWarn.classList.add('show');
+      return;
+    }
+    selectWarn.classList.remove('show');
+
+    convertBtn.disabled = true;
+    convertBtn.textContent = '변환 중…';
+    resultsEl.innerHTML = '';
+    resultsEl.classList.add('show');
+    waveWrap.classList.add('scanning');
+
+    const rows = {};
+    checked.forEach(id=>{
+      const label = FORMATS.find(f=>f.id===id).label;
+      const row = makeResultRow(label);
+      resultsEl.appendChild(row);
+      rows[id] = row;
+    });
+
+    for (const id of checked){
+      const row = rows[id];
+      const statusEl = row.querySelector('.result-status');
+      const fillEl = row.querySelector('.bar-fill');
+      const dlSlot = row.querySelector('.dl-slot');
+      statusEl.textContent = '변환 중…';
+      try{
+        const { blob, ext, note } = await convertTo(id, p=>{ fillEl.style.width = Math.round(p*100)+'%'; });
+        fillEl.style.width = '100%';
+        statusEl.textContent = '완료';
+        statusEl.classList.add('done');
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = baseName + '.' + ext;
+        a.className = 'dl-btn';
+        a.textContent = '다운로드 · ' + baseName + '.' + ext + ' (' + fmtSize(blob.size) + ')';
+        dlSlot.appendChild(a);
+        if (note){
+          const noteEl = document.createElement('div');
+          noteEl.className = 'result-note';
+          noteEl.textContent = note;
+          dlSlot.appendChild(noteEl);
+        }
+      }catch(err){
+        statusEl.textContent = '실패';
+        statusEl.classList.add('error');
+        const noteEl = document.createElement('div');
+        noteEl.className = 'result-note';
+        noteEl.textContent = '변환하지 못했어요: ' + (err && err.message ? err.message : '알 수 없는 오류');
+        dlSlot.appendChild(noteEl);
+      }
+    }
+
+    waveWrap.classList.remove('scanning');
+    convertBtn.disabled = false;
+    convertBtn.textContent = '변환 시작';
+  });
+
+  window.addEventListener('resize', ()=>{
+    if (audioBuffer) drawWaveform(audioBuffer);
+  });
+})();
+</script>
+</body>
+</html>
